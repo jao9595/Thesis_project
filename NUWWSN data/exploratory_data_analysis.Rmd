@@ -1,0 +1,151 @@
+---
+title: "Exploratory data analysis"
+author: "Jennifer"
+date: "2026-11-30"
+output: html_document
+---
+
+
+```{r}
+# Exploratory look at the (unbalanced) trial design:
+# which accessions were tested in which year x location, and how connected it is.
+
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(writexl)
+
+# ---- EDIT to match your column names ----------------------------------------
+year_col <- "studyYear"
+loc_col  <- "locationName"
+in_file  <- "combined_filtered.xlsx"
+# -----------------------------------------------------------------------------
+
+# One row per accession x year x location (replicates collapsed)
+d <- read_excel(in_file, sheet = "filtered") %>%
+  transmute(acc  = list_name,
+            year = .data[[year_col]],
+            loc  = .data[[loc_col]]) %>%
+  filter(!is.na(acc), !is.na(year), !is.na(loc)) %>%
+  distinct() %>%
+  mutate(env = paste(year, loc, sep = "_"))
+
+# ---- 1. How many accessions per year x location? ----------------------------
+counts <- d %>% count(year, loc, name = "n_acc")
+
+counts_wide <- counts %>%
+  arrange(loc) %>%
+  pivot_wider(names_from = loc, values_from = n_acc, values_fill = 0) %>%
+  arrange(year)
+print(counts_wide, width = Inf)
+
+# ---- 2. Per-year summary ----------------------------------------------------
+per_year <- d %>%
+  group_by(year) %>%
+  summarise(n_locations       = n_distinct(loc),
+            n_accessions      = n_distinct(acc),
+            min_acc_per_loc   = min(table(loc)),
+            max_acc_per_loc   = max(table(loc)),
+            .groups = "drop")
+print(per_year)
+
+# ---- 3. Within each year: do locations share the same accession list? -------
+# Locations with the same set_id tested exactly the same accessions that year.
+loc_sets <- d %>%
+  group_by(year, loc) %>%
+  summarise(n_acc = n(),
+            set   = paste(sort(acc), collapse = "|"),
+            .groups = "drop") %>%
+  group_by(year) %>%
+  mutate(set_id = as.integer(factor(set, levels = names(sort(table(set), decreasing = TRUE))))) %>%
+  ungroup() %>%
+  select(year, loc, n_acc, set_id)       # set_id 1 = the most common list that year
+print(loc_sets, n = Inf)
+
+# ---- 4. Per-accession coverage ----------------------------------------------
+per_acc <- d %>%
+  group_by(acc) %>%
+  summarise(n_years     = n_distinct(year),
+            n_locations = n_distinct(loc),
+            n_envs      = n_distinct(env),
+            years       = paste(sort(unique(year)), collapse = ", "),
+            .groups = "drop") %>%
+  arrange(desc(n_envs))
+
+# How many accessions were tested in 1, 2, 3... environments / years
+print(count(per_acc, n_years, name = "n_accessions"))
+print(count(per_acc, n_envs,  name = "n_accessions"))
+
+# Likely checks: accessions present in every year
+n_yrs  <- n_distinct(d$year)
+checks <- per_acc %>% filter(n_years == n_yrs)
+message(nrow(checks), " accessions appear in all ", n_yrs, " years (likely checks)")
+
+# ---- 5. How many accessions do environments share? --------------------------
+# (a) Year x year: how many accessions each pair of years shares (small, readable)
+sy <- as.data.frame(as.table(shared_years)) %>% setNames(c("y1", "y2", "n"))
+
+p_years <- ggplot(sy, aes(y1, y2, fill = n)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = n), size = 3) +
+  scale_fill_gradient(low = "white", high = "steelblue") +
+  labs(x = NULL, y = NULL, fill = "Shared\naccessions",
+       title = "Accessions shared between years (diagonal = total that year)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
+print(p_years)
+ggsave("design_shared_years.png", p_years, width = 8, height = 7, dpi = 200)
+
+# (b) Environment heatmap: no numbers, small labels, lines between years
+yr_breaks <- d %>% distinct(env, year) %>% count(year) %>%
+  mutate(pos = cumsum(n) + 0.5) %>% slice(-n()) %>% pull(pos)
+
+p_shared <- ggplot(shared_long, aes(env1, env2, fill = n_shared)) +
+  geom_tile() +
+  geom_vline(xintercept = yr_breaks, colour = "grey40", linewidth = 0.3) +
+  geom_hline(yintercept = yr_breaks, colour = "grey40", linewidth = 0.3) +
+  scale_fill_gradient(low = "white", high = "steelblue") +
+  labs(x = NULL, y = NULL, fill = "Shared\naccessions") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 4),
+        axis.text.y = element_text(size = 4),
+        panel.grid = element_blank())
+ggsave("design_shared_envs.png", p_shared, width = 14, height = 13, dpi = 250)
+
+# ---- 6. Accession x environment map -----------------------------------------
+acc_order <- d %>%
+  group_by(acc) %>%
+  summarise(first_year = min(year), n = n(), .groups = "drop") %>%
+  arrange(first_year, desc(n)) %>% pull(acc)
+
+p_map <- d %>%
+  mutate(acc = factor(acc, levels = rev(acc_order)),
+         env = factor(env, levels = env_order)) %>%
+  ggplot(aes(env, acc, fill = factor(year))) +
+  geom_tile(colour = "white") +
+  labs(x = NULL, y = NULL, fill = "Year",
+       title = "Which accessions were tested where") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        axis.text.y = element_text(size = 5))
+print(p_map)
+
+# ---- 7. Save -----------------------------------------------------------------
+ggsave("design_shared_envs.png", p_shared, width = 10, height = 9, dpi = 200)
+ggsave("design_acc_by_env.png",  p_map,    width = 10,
+       height = max(6, length(acc_order) * 0.12), dpi = 200, limitsize = FALSE)
+
+write_xlsx(list(counts_year_by_loc = counts_wide,
+                per_year           = per_year,
+                location_sets      = loc_sets,
+                per_accession      = per_acc,
+                checks             = checks,
+                shared_years       = as.data.frame(shared_years) %>%
+                                       tibble::rownames_to_column("year"),
+                shared_envs        = as.data.frame(shared) %>%
+                                       tibble::rownames_to_column("env")),
+           "design_summary.xlsx")
+```
+
+

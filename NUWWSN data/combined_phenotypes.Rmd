@@ -120,5 +120,32 @@ message(nrow(raw), " combined rows -> ", nrow(filtered), " kept\n",
         nrow(not_found), " not found | ",
         nrow(ambiguous), " ambiguous | ",
         nrow(dups), " rows in both files")
+
+yrs   <- d %>% distinct(acc, year)
+early <- yrs %>% filter(year <= 2016) %>% pull(acc)
+mid   <- yrs %>% filter(year %in% 2017:2019) %>% pull(acc)
+late  <- yrs %>% filter(year >= 2020) %>% pull(acc)
+
+gap_accs <- setdiff(intersect(early, late), mid)
+per_acc %>% filter(acc %in% gap_accs)
+
+# All names used in 2017-2019, across both original files (before filtering)
+mid_names <- raw %>%
+  filter(.data[[year_col]] %in% 2017:2019) %>%
+  distinct(Accession = as.character(.data[[raw_name_col]]),
+           Synonym   = as.character(.data[[raw_syn_col]]),
+           Year      = .data[[year_col]],
+           source_file) %>%
+  mutate(across(c(Accession, Synonym), ~ coalesce(.x, "")))
+
+# For each missing accession, look for similar names in 2017-2019
+for (a in gap_accs) {
+  hits <- mid_names %>%
+    filter(agrepl(clean(a), clean(Accession), max.distance = 0.2) |
+           agrepl(clean(a), clean(Synonym),   max.distance = 0.2))
+  cat("\n====", a, "====\n")
+  if (nrow(hits) == 0) cat("no similar names found\n") else print(hits, n = Inf)
+}
+
 ```
 
