@@ -1,0 +1,112 @@
+---
+title: "FHB phenotype data: overview"
+subtitle: "NUWWSN 2013–2026"
+author: "Your name"
+date: 12/02/26
+format:
+  revealjs:
+    slide-number: true
+    smaller: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(readr)
+library(readxl)
+library(dplyr)
+library(knitr)
+
+# ---- EDIT to match your files and column names (same as the filter script) ----
+raw_file     <- "raw_NUWWSN.csv"
+new_file     <- "CUHB_raw.csv"
+list_file    <- "samplename_request.xlsx"
+out_file     <- "combined_filtered.xlsx"
+raw_name_col <- "germplasmName"
+year_col     <- "studyYear"
+loc_col      <- "locationName"
+# --------------------------------------------------------------------------------
+
+raw_a <- read_csv(raw_file, show_col_types = FALSE, col_types = cols(.default = "c"))
+raw_b <- read_csv(new_file, show_col_types = FALSE, col_types = cols(.default = "c"))
+keep  <- read_excel(list_file)          # use read_csv() if your list is a .csv
+
+filtered  <- read_excel(out_file, sheet = "filtered")
+not_found <- read_excel(out_file, sheet = "not_found")
+ambiguous <- read_excel(out_file, sheet = "ambiguous")
+dups      <- read_excel(out_file, sheet = "dups")
+
+combined <- bind_rows(raw = raw_a, new = raw_b, .id = "file")
+
+# Numbers used on the slides
+n_list      <- n_distinct(keep[[1]])
+n_found     <- n_distinct(filtered$list_name)
+n_years     <- n_distinct(filtered[[year_col]])
+n_locs      <- n_distinct(filtered[[loc_col]])
+n_envs      <- n_distinct(paste(filtered[[year_col]], filtered[[loc_col]]))
+n_obs       <- nrow(filtered)
+n_syn       <- n_distinct(filtered$list_name[filtered$matched_via == "syn"])
+n_dup_combo <- if (nrow(dups) > 0)
+  n_distinct(paste(dups$list_name, dups[[year_col]], dups[[loc_col]])) else 0
+yr_range    <- range(as.integer(filtered[[year_col]]), na.rm = TRUE)
+```
+
+## Data sources
+
+```{r sources}
+combined %>%
+  group_by(File = file) %>%
+  summarise(
+    Years      = paste(range(as.integer(.data[[year_col]]), na.rm = TRUE), collapse = "–"),
+    Rows       = n(),
+    Accessions = n_distinct(.data[[raw_name_col]]),
+    Locations  = n_distinct(.data[[loc_col]])
+  ) %>%
+  mutate(File = recode(File, raw = basename(raw_file), new = basename(new_file))) %>%
+  kable(format.args = list(big.mark = ","))
+```
+
+- Northern Uniform Winter Wheat Scab Nursery (NUWWSN), `r yr_range[1]`–`r yr_range[2]`
+- Not entirely sure about how accessions were picked for the NUWWSN trials
+
+## Cleaning steps
+
+1. **Combined** both files into one dataset (`r format(nrow(combined), big.mark = ",")` rows); columns present in only one file kept and filled with NA
+2. **Filtered** to the `r n_list` accessions on the samplename_request list, matching on accession name or synonym
+   - names standardised (case, spaces, hyphens ignored)
+   - `r n_syn` accessions matched only through a synonym
+3. **Checked** for:
+   - accessions not found in either file (`r nrow(not_found)`)
+   - rows matching more than one list accession (`r nrow(ambiguous)`)
+   - the same accession × year × location in both files (`r n_dup_combo`)
+
+## Final dataset
+
+```{r key-numbers}
+tibble(
+  ` ` = c("Accessions on target list",
+          "Accessions with phenotype data",
+          "Years",
+          "Locations",
+          "Environments (year × location)",
+          "Observations (rows)"),
+  n   = c(n_list, n_found, n_years, n_locs, n_envs, n_obs)
+) %>%
+  kable(format.args = list(big.mark = ","), align = c("l", "r"))
+```
+
+## Accessions not found
+
+- **`r nrow(not_found)` accessions** on the list have no phenotype data in either file
+
+::: {.scrollable}
+```{r not-found}
+if (nrow(not_found) > 0) {
+  kable(not_found, col.names = "Accessions not found")
+} else {
+  cat("All list accessions were found.")
+}
+```
+:::

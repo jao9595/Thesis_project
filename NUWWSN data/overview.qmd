@@ -1,0 +1,301 @@
+---
+title: "FHB phenotype data: overview"
+subtitle: "NUWWSN 2013–2026"
+author: "Jennifer"
+date: Dec 2nd
+format:
+  revealjs:
+    slide-number: true
+    smaller: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(readr)
+library(readxl)
+library(dplyr)
+library(knitr)
+library(tidyr)
+library(ggplot2)
+theme_set(theme_minimal(base_size = 14))
+
+# ---- EDIT to match your files and column names (same as the filter script) ----
+trait_cols   <- c("FHB incidence - %|CO_321:0001149", "FHB severity - %|CO_321:0001440", "FHB disease index - %|CO_321:0501030", "FHB DON content - ppm|CO_321:0001154")
+trait_short <- c("Incidence" = "INC", "Severity" = "SEV", "Index" = "IND", "DON" = "DON")
+raw_file     <- "raw_NUWWSN.csv"
+new_file     <- "CUHB_raw.csv"
+list_file    <- "samplename_request.xlsx"
+out_file     <- "combined_filtered.xlsx"
+raw_name_col <- "germplasmName"
+year_col     <- "studyYear"
+loc_col      <- "locationName"
+# --------------------------------------------------------------------------------
+
+raw_a <- read_csv(raw_file, show_col_types = FALSE, col_types = cols(.default = "c"))
+raw_b <- read_csv(new_file, show_col_types = FALSE, col_types = cols(.default = "c"))
+keep  <- read_excel(list_file)          # use read_csv() if your list is a .csv
+
+filtered  <- read_excel(out_file, sheet = "filtered")
+not_found <- read_excel(out_file, sheet = "not_found")
+ambiguous <- read_excel(out_file, sheet = "ambiguous")
+dups      <- read_excel(out_file, sheet = "dups")
+
+combined <- bind_rows(raw = raw_a, new = raw_b, .id = "file")
+
+# Numbers used on the slides
+n_list      <- n_distinct(keep[[1]])
+n_found     <- n_distinct(filtered$list_name)
+n_years     <- n_distinct(filtered[[year_col]])
+n_locs      <- n_distinct(filtered[[loc_col]])
+n_envs      <- n_distinct(paste(filtered[[year_col]], filtered[[loc_col]]))
+n_obs       <- nrow(filtered)
+n_syn       <- n_distinct(filtered$list_name[filtered$matched_via == "syn"])
+n_dup_combo <- if (nrow(dups) > 0)
+  n_distinct(paste(dups$list_name, dups[[year_col]], dups[[loc_col]])) else 0
+yr_range    <- range(as.integer(filtered[[year_col]]), na.rm = TRUE)
+
+# Design: one row per accession x year x location
+d <- filtered %>%
+  transmute(acc = list_name,
+            year = as.integer(.data[[year_col]]),
+            loc  = .data[[loc_col]]) %>%
+  filter(!is.na(acc), !is.na(year), !is.na(loc)) %>%
+  distinct() %>%
+  mutate(env = paste(year, loc, sep = "_"))
+
+# Phenotypes (long format: one row per observation x trait)
+pheno <- filtered %>%
+  transmute(acc = list_name,
+            year = as.integer(.data[[year_col]]),
+            loc  = .data[[loc_col]],
+            env  = paste(year, loc, sep = "_"),
+            across(all_of(trait_cols), ~ suppressWarnings(as.numeric(.x))))
+
+pheno_long <- pheno %>%
+  pivot_longer(all_of(trait_cols), names_to = "trait", values_to = "value") %>%
+  mutate(trait = factor(trait, levels = trait_cols))
+
+# Long-term checks = accessions present in every year
+all_years <- sort(unique(d$year))
+checks <- d %>% group_by(acc) %>%
+  summarise(n_years = n_distinct(year), .groups = "drop") %>%
+  filter(n_years == length(all_years)) %>% pull(acc)
+```
+
+## Data sources
+
+```{r sources}
+combined %>%
+  group_by(File = file) %>%
+  summarise(
+    Years      = paste(range(as.integer(.data[[year_col]]), na.rm = TRUE), collapse = "–"),
+    Rows       = n(),
+    Accessions = n_distinct(.data[[raw_name_col]]),
+    Locations  = n_distinct(.data[[loc_col]])
+  ) %>%
+  mutate(File = recode(File, raw = basename(raw_file), new = basename(new_file))) %>%
+  kable(format.args = list(big.mark = ","))
+```
+
+- Northern Uniform Winter Wheat Scab Nursery (NUWWSN), `r yr_range[1]`–`r yr_range[2]`
+
+
+## Cleaning steps
+
+1. **Combined** both files into one dataset (`r format(nrow(combined), big.mark = ",")` rows); columns present in only one file kept and filled with NA
+2. **Filtered** to the `r n_list` accessions on the target list, matching on accession name **or** synonym
+   - names standardised (case, spaces, hyphens ignored)
+   - `r n_syn` accessions matched only through a synonym
+3. **Checked** for:
+   - accessions not found in either file (`r nrow(not_found)`)
+   - rows matching more than one list accession (`r nrow(ambiguous)`)
+   - the same accession × year × location in both files (`r n_dup_combo`)
+
+## Final dataset
+
+```{r key-numbers}
+tibble(
+  ` ` = c("Accessions on target list",
+          "Accessions with phenotype data",
+          "Years",
+          "Locations",
+          "Environments (year × location)",
+          "Observations (rows)"),
+  n   = c(n_list, n_found, n_years, n_locs, n_envs, n_obs)
+) %>%
+  kable(format.args = list(big.mark = ","), align = c("l", "r"))
+```
+
+## Unresolved issues
+
+- **`r nrow(not_found)` accessions** on the list have no phenotype data in either file
+- **`r nrow(ambiguous)` rows** matched more than one list accession
+- **`r n_dup_combo` accession × year × location combinations** appear in both files
+
+::: {.scrollable}
+```{r not-found}
+if (nrow(not_found) > 0) {
+  kable(not_found, col.names = "Accessions not found")
+} else {
+  cat("All list accessions were found.")
+}
+```
+:::
+
+# Trial design
+
+## Accessions per year × location
+
+```{r counts}
+#| fig-width: 13
+#| fig-height: 6.5
+d %>%
+  count(year, loc) %>%
+  ggplot(aes(loc, factor(year), fill = n)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = n), size = 3) +
+  scale_fill_gradient(low = "#deebf7", high = "steelblue") +
+  labs(x = NULL, y = NULL, fill = "Accessions") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid = element_blank())
+```
+
+## Accessions shared between years
+
+```{r year-overlap}
+#| fig-width: 9
+#| fig-height: 7
+Y <- d %>% distinct(acc, year) %>% mutate(v = 1L) %>%
+  pivot_wider(names_from = year, values_from = v, values_fill = 0L) %>%
+  select(-acc) %>% as.matrix()
+shared_years <- crossprod(Y)[as.character(all_years), as.character(all_years)]
+
+as.data.frame(as.table(shared_years)) %>%
+  setNames(c("y1", "y2", "n")) %>%
+  ggplot(aes(y1, y2, fill = n)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = n), size = 3.2) +
+  scale_fill_gradient(low = "white", high = "steelblue") +
+  labs(x = NULL, y = NULL, fill = "Shared\naccessions",
+       caption = "Diagonal = accessions tested that year") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5),
+        panel.grid = element_blank())
+```
+
+## Reading the overlap
+
+- **2013–2016** and **2020–2026**: strongly connected, with entries tested for several years
+- **2017–2019**: mostly one-year entries; weakest link is 2018–2019
+- **`r length(checks)` long-term checks** present in all `r length(all_years)` years: `r paste(checks, collapse = ", ")`
+- Six entries tested in 2013–2016 and 2020–2026 were absent in 2017–2019 (confirmed not a naming issue)
+- Design is connected, so a mixed model can place all accessions on a common scale
+
+## How long were accessions tested?
+
+```{r coverage}
+#| fig-width: 10
+#| fig-height: 5.5
+d %>%
+  group_by(acc) %>%
+  summarise(n_years = n_distinct(year), .groups = "drop") %>%
+  count(n_years) %>%
+  ggplot(aes(factor(n_years), n)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = n), vjust = -0.4) +
+  labs(x = "Number of years tested", y = "Accessions")
+```
+
+# Phenotype data
+
+## Trait distributions
+
+```{r distributions}
+#| fig-width: 12
+#| fig-height: 6
+pheno_long %>%
+  filter(!is.na(value)) %>%
+  ggplot(aes(value)) +
+  geom_histogram(bins = 40, fill = "steelblue", colour = "white") +
+  facet_wrap(~ trait, scales = "free") +
+  labs(x = NULL, y = "Observations")
+```
+
+## Which traits were scored where?
+
+```{r missing}
+#| fig-width: 12
+#| fig-height: 4.5
+pheno_long %>%
+  group_by(trait, year, env) %>%
+  summarise(scored = any(!is.na(value)), .groups = "drop") %>%
+  group_by(trait, year) %>%
+  summarise(k = sum(scored), n = n(), .groups = "drop") %>%
+  ggplot(aes(factor(year), trait, fill = k / n)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = paste0(k, "/", n)), size = 3.5) +
+  scale_fill_gradient(low = "white", high = "steelblue",
+                      limits = c(0, 1), labels = scales::percent) +
+  labs(x = NULL, y = NULL, fill = "Environments\nscored",
+       caption = "Cell = environments with data / environments that year") +
+  theme(panel.grid = element_blank())
+```
+
+```{r env-boxplots}
+#| results: asis
+#| fig-width: 13
+#| fig-height: 6.5
+for (tr in trait_cols) {
+  dat <- filter(pheno_long, trait == tr, !is.na(value))
+  if (nrow(dat) == 0) next
+  cat("\n\n## ", tr, " by environment\n\n", sep = "")
+  p <- ggplot(dat, aes(loc, value)) +
+    geom_boxplot(fill = "#deebf7", outlier.size = 0.5) +
+    facet_wrap(~ year, scales = "free_x", nrow = 2) +
+    labs(x = NULL, y = tr) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 7))
+  print(p)
+  cat("\n\n")
+}
+```
+
+## Long-term checks across years
+
+```{r checks}
+#| fig-width: 12
+#| fig-height: 6
+pheno_long %>%
+  filter(acc %in% checks, !is.na(value)) %>%
+  ggplot(aes(year, value, colour = acc)) +
+  geom_point(alpha = 0.3, position = position_jitter(width = 0.15, height = 0)) +
+  stat_summary(fun = mean, geom = "line", linewidth = 1) +
+  facet_wrap(~ trait, scales = "free_y") +
+  scale_x_continuous(breaks = all_years) +
+  labs(x = NULL, y = NULL, colour = "Check",
+       caption = "Points = individual environments; lines = yearly mean") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
+```
+
+## Correlations between traits
+
+```{r correlations}
+#| fig-width: 7
+#| fig-height: 6
+cm <- cor(pheno[trait_cols], use = "pairwise.complete.obs")
+short <- ifelse(colnames(cm) %in% names(trait_short),
+                trait_short[colnames(cm)], colnames(cm))
+dimnames(cm) <- list(short, short)
+
+as.data.frame(as.table(cm)) %>%
+  setNames(c("t1", "t2", "r")) %>%
+  ggplot(aes(t1, t2, fill = r)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = round(r, 2)), size = 5) +
+  scale_fill_gradient2(low = "firebrick", mid = "white", high = "steelblue",
+                       limits = c(-1, 1)) +
+  labs(x = NULL, y = NULL, fill = "r",
+       caption = "Pearson correlation, observation level") +
+  theme(panel.grid = element_blank())
+```
