@@ -182,21 +182,21 @@ Your name
 </div>
 <ul>
 <li>Northern Uniform Winter Wheat Scab Nursery (NUWWSN), 2013–2026</li>
-<li>Some accessions appear in one file in some years and the other file in other years</li>
+<li>Not entirely sure about how accessions were picked for the NUWWSN trials</li>
 </ul>
 </section>
 <section id="cleaning-steps" class="slide level2">
 <h2>Cleaning steps</h2>
 <ol type="1">
 <li><strong>Combined</strong> both files into one dataset (7,657 rows); columns present in only one file kept and filled with NA</li>
-<li><strong>Filtered</strong> to the 472 accessions on the target list, matching on accession name <strong>or</strong> synonym
+<li><strong>Filtered</strong> to the 472 accessions on the samplename_request list, matching on accession name or synonym
 <ul>
 <li>names standardised (case, spaces, hyphens ignored)</li>
-<li>24 accessions matched only through a synonym</li>
+<li>23 accessions matched only through a synonym</li>
 </ul></li>
 <li><strong>Checked</strong> for:
 <ul>
-<li>accessions not found in either file (7)</li>
+<li>accessions not found in either file (8)</li>
 <li>rows matching more than one list accession (0)</li>
 <li>the same accession × year × location in both files (0)</li>
 </ul></li>
@@ -220,7 +220,7 @@ Your name
 </tr>
 <tr class="even">
 <td style="text-align: left;">Accessions with phenotype data</td>
-<td style="text-align: right;">456</td>
+<td style="text-align: right;">455</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Years</td>
@@ -228,27 +228,25 @@ Your name
 </tr>
 <tr class="even">
 <td style="text-align: left;">Locations</td>
-<td style="text-align: right;">22</td>
+<td style="text-align: right;">2</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Environments (year × location)</td>
-<td style="text-align: right;">113</td>
+<td style="text-align: right;">19</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Observations (rows)</td>
-<td style="text-align: right;">5,425</td>
+<td style="text-align: right;">936</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
 </section>
-<section id="unresolved-issues" class="slide level2">
-<h2>Unresolved issues</h2>
+<section id="accessions-not-found" class="slide level2">
+<h2>Accessions not found</h2>
 <ul>
-<li><strong>7 accessions</strong> on the list have no phenotype data in either file</li>
-<li><strong>0 rows</strong> matched more than one list accession</li>
-<li><strong>0 accession × year × location combinations</strong> appear in both files</li>
+<li><strong>8 accessions</strong> on the list have no phenotype data in either file</li>
 </ul>
 <div class="scrollable">
 <div class="cell">
@@ -261,24 +259,27 @@ Your name
 </thead>
 <tbody>
 <tr class="odd">
+<td style="text-align: left;">15VDH-FHB-MAS32-07-30-12-5</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;">HOPKINS_EXO</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">MEDINA_EXO</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">NY12051-1-1-7</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">NY12299-1-3-11</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">NYX5-02-03</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">OH05-200-74</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">PIONEER2550</td>
 </tr>
 </tbody>
